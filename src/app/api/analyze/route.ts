@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import FirecrawlApp from '@mendable/firecrawl-js';
-import { callMcpTool } from '@/lib/mcpClient';
-
+import { createClient } from '@supabase/supabase-js';
 // กำหนด Schema สำหรับให้ LLM Extract ข้อมูลออกมาเป็นโครงสร้าง JSON
 const extractSchema = {
   type: "object",
@@ -59,18 +58,25 @@ export async function POST(req: Request) {
 
     const data = (scrapeResult as any).json;
 
-    // บันทึกประวัติผ่าน Supabase MCP Server
+    // บันทึกประวัติลง Supabase โดยตรง (แก้ปัญหา Vercel Serverless ไม่สามารถรัน MCP Child Process ได้)
     try {
-      const mcpResult = await callMcpTool("record_history", {
-        keyword: keyword || targetUrl,
-        category: data.category || "Uncategorized",
-        trending_score: data.trendingScore || 0,
-        status: "Success",
-        data: data
-      });
+      const supabase = createClient(
+        process.env.SUPABASE_URL || "",
+        process.env.SUPABASE_ANON_KEY || ""
+      );
 
-      if (mcpResult.isError) {
-        throw new Error((mcpResult.content as any[])[0].text);
+      const { error: dbError } = await supabase
+        .from('search_history')
+        .insert([{
+          keyword: keyword || targetUrl,
+          category: data.category || "Uncategorized",
+          trending_score: data.trendingScore || 0,
+          status: "Success",
+          raw_data: data || {}
+        }]);
+
+      if (dbError) {
+        throw new Error(dbError.message);
       }
     } catch (dbError: any) {
       console.error("Database Insertion Failed:", dbError);

@@ -5,7 +5,7 @@ import path from "path";
 export async function callMcpTool(toolName: string, args: Record<string, unknown> | undefined) {
   // สร้าง Client Transport แบบ Stdio ไปยัง Supabase MCP Server
   const transport = new StdioClientTransport({
-    command: "node",
+    command: process.execPath,
     args: [path.resolve(process.cwd(), "supabase-mcp/index.js")],
     env: {
       ...process.env,
