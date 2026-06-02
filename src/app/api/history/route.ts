@@ -1,18 +1,26 @@
 import { NextResponse } from 'next/server';
-import { callMcpTool } from '@/lib/mcpClient';
+import { createClient } from '@supabase/supabase-js';
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const limit = parseInt(searchParams.get('limit') || '10', 10);
 
-    const result = await callMcpTool("get_history", { limit });
+    const supabase = createClient(
+      process.env.SUPABASE_URL || "",
+      process.env.SUPABASE_ANON_KEY || ""
+    );
 
-    if (result.isError) {
-      return NextResponse.json({ error: (result.content as any[])[0].text }, { status: 500 });
+    const { data, error } = await supabase
+      .from('search_history')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      throw new Error(error.message);
     }
 
-    const data = JSON.parse((result.content as any[])[0].text);
     return NextResponse.json({ success: true, data });
   } catch (error: unknown) {
     console.error("History API Error:", error);
