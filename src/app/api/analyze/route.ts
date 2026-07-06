@@ -43,20 +43,22 @@ export async function POST(req: Request) {
 
     // 2. Scrape & Agent Extract
     // ใช้ Firecrawl ดึงข้อมูลและวิเคราะห์จากหน้า Search Results (DuckDuckGo/Google)
-    const scrapeResult = await app.scrapeUrl(targetUrl, {
-      formats: [{
-        type: 'json',
+    // Ensure accurate typing for scrape parameters, or ignore if library gets mismatched types.
+    const scrapeOptions = {
+      formats: ['json'],
+      jsonOptions: {
         schema: extractSchema,
         prompt: `Analyze the search results for the keyword '${keyword}'. Extract product details, deduce UGC engagement metrics based on the search snippets (estimate views/likes/comments), and calculate a trending score out of 10.`
-      }]
-    } as any);
+      }
+    } as unknown as Parameters<typeof app.scrapeUrl>[1];
+    const scrapeResult = await app.scrapeUrl(targetUrl, scrapeOptions) as { success?: boolean; json?: unknown; error?: string };
 
     console.log("Firecrawl ScrapeResult:", JSON.stringify(scrapeResult, null, 2));
-    if (!scrapeResult || !(scrapeResult as any).json) {
-      return NextResponse.json({ error: `Scrape failed: ${(scrapeResult as any).error || JSON.stringify(scrapeResult)}` }, { status: 500 });
+    if (!scrapeResult || !scrapeResult.success || !scrapeResult.json) {
+      return NextResponse.json({ error: `Scrape failed: ${scrapeResult.error || JSON.stringify(scrapeResult)}` }, { status: 500 });
     }
 
-    const data = (scrapeResult as any).json;
+    const data = scrapeResult.json;
 
     // บันทึกประวัติลง Supabase โดยตรง (แก้ปัญหา Vercel Serverless ไม่สามารถรัน MCP Child Process ได้)
     try {
@@ -69,8 +71,8 @@ export async function POST(req: Request) {
         .from('search_history')
         .insert([{
           keyword: keyword || targetUrl,
-          category: data.category || "Uncategorized",
-          trending_score: data.trendingScore || 0,
+          category: (data as Record<string, unknown>).category || "Uncategorized",
+          trending_score: (data as Record<string, unknown>).trendingScore || 0,
           status: "Success",
           raw_data: data || {}
         }]);
@@ -78,9 +80,9 @@ export async function POST(req: Request) {
       if (dbError) {
         throw new Error(dbError.message);
       }
-    } catch (dbError: any) {
+    } catch (dbError: unknown) {
       console.error("Database Insertion Failed:", dbError);
-      return NextResponse.json({ error: `Database insertion failed: ${dbError.message}` }, { status: 500 });
+      return NextResponse.json({ error: `Database insertion failed: ${dbError instanceof Error ? dbError.message : 'Unknown Error'}` }, { status: 500 });
     }
 
     return NextResponse.json({
